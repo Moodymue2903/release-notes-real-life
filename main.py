@@ -7,6 +7,7 @@ Writes the winning changelog line to the output file.
 import argparse
 import os
 import sys
+import tempfile
 
 LINE = (
     "v2.4.1 \u2014 Removed support for cables that charge nothing; "
@@ -56,6 +57,7 @@ def main(argv=None) -> int:
 
     if args.check:
         print("OK: %d characters" % len(LINE))
+        print("OK: %d bytes (UTF-8)" % len(LINE.encode("utf-8")))
         print(LINE)
         return 0
 
@@ -64,8 +66,24 @@ def main(argv=None) -> int:
     if parent:
         os.makedirs(parent, exist_ok=True)
 
-    with open(output, "w", encoding="utf-8", newline="") as f:
-        f.write(LINE)
+    # Write atomically: write to a temp file in the same directory,
+    # then os.replace() it into place, so a partial write can never
+    # leave a corrupt entry.txt behind.
+    tmp_path = None
+    try:
+        fd, tmp_path = tempfile.mkstemp(
+            dir=parent or ".", prefix=".entry-", suffix=".tmp"
+        )
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(LINE)
+        os.replace(tmp_path, output)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
     # Read back and verify byte-for-byte.
     with open(output, "r", encoding="utf-8", newline="") as f:
